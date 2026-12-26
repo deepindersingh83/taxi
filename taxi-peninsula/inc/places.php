@@ -465,6 +465,9 @@ function tp_place_travel_times( $id, $limit = 6 ) {
 		$dlng = deg2rad( $c[1] - (float) $m['lng'] );
 		$a    = sin( $dlat / 2 ) ** 2 + cos( deg2rad( (float) $m['lat'] ) ) * cos( deg2rad( $c[0] ) ) * sin( $dlng / 2 ) ** 2;
 		$km   = 6371 * 2 * atan2( sqrt( $a ), sqrt( 1 - $a ) );
+		if ( $km < 2 || 0 === strcasecmp( $area, get_the_title( $id ) ) ) {
+			continue; // "Frankston Station to Frankston", "Avalon Airport to Avalon Airport".
+		}
 		$out[] = array( $area, max( 5, (int) ( round( $km * 1.3 / 5 ) * 5 ) ), $km );
 	}
 	usort( $out, static fn( $x, $y ) => $x[2] <=> $y[2] );

@@ -163,6 +163,24 @@ function tp_pack_pending() {
 function tp_pack_import() {
 	$added  = 0;
 	$filled = 0;
+	// One import at a time: a second click while the first is still working made duplicate pages.
+	if ( ! add_option( 'tp_pack_importing', time(), '', false ) ) {
+		if ( time() - (int) get_option( 'tp_pack_importing' ) < 10 * MINUTE_IN_SECONDS ) {
+			return array( 0, 0 );
+		}
+		update_option( 'tp_pack_importing', time(), false );
+	}
+	try {
+		return tp_pack_import_run();
+	} finally {
+		delete_option( 'tp_pack_importing' );
+	}
+}
+
+/** The import itself (see tp_pack_import()). */
+function tp_pack_import_run() {
+	$added  = 0;
+	$filled = 0;
 	if ( function_exists( 'set_time_limit' ) ) {
 		set_time_limit( 300 ); // phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged -- one-off import.
 	}
@@ -356,7 +374,7 @@ add_action(
 				echo esc_html( sprintf( __( 'Written for your site: %1$d suburb and town pages, %2$d pages for hospitals, airports, ferries, stations, hotels, wineries and venues, %3$d service pages, %4$d legal pages (terms, privacy, cancellations, accessibility, complaints) and %5$d fare and route guides for the blog (four now, then one a week). Your own pages are never overwritten — existing ones only get the parts that are still empty.', 'taxi-peninsula' ), $n[0], $n[1], $n[2], $n[3] ?? 0, $n[4] ?? 0 ) );
 				?>
 			</p>
-			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin-bottom:8px">
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin-bottom:8px" onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent=<?php echo esc_attr( wp_json_encode( __( 'Adding pages — this takes a minute…', 'taxi-peninsula' ) ) ); ?>;">
 				<input type="hidden" name="action" value="tp_pack_import">
 				<?php wp_nonce_field( 'tp_pack_import' ); ?>
 				<button class="button button-primary"><?php esc_html_e( 'Add the new pages', 'taxi-peninsula' ); ?></button>
@@ -375,3 +393,61 @@ if ( defined( 'WP_CLI' ) && WP_CLI ) {
 		}
 	);
 }
+
+/**
+ * Remove duplicate pack pages ("foxeys-hangout-2") made when the import ran
+ * twice at once. The first copy stays; each duplicate goes to the bin and its
+ * address redirects permanently to the first copy.
+ */
+function tp_pack_dedupe() {
+	global $wpdb;
+	$moves   = (array) get_option( 'tp_url_moves', array() );
+	$removed = 0;
+	foreach ( array( 'tp_place', 'tp_area', 'tp_service', 'post' ) as $type ) {
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT p.ID, p.post_title, p.post_name FROM {$wpdb->posts} p JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = '_tp_pack' WHERE p.post_type = %s AND p.post_status IN ('publish','future','draft') ORDER BY p.ID ASC", $type ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$seen = array();
+		foreach ( $rows as $r ) {
+			$key = strtolower( trim( $r->post_title ) );
+			if ( ! isset( $seen[ $key ] ) ) {
+				$seen[ $key ] = $r;
+				continue;
+			}
+			$keep = $seen[ $key ];
+			if ( ! preg_match( '/^' . preg_quote( $keep->post_name, '/' ) . '-\\d+$/', $r->post_name ) ) {
+				continue; // Same title but not an automatic copy: leave it.
+			}
+			$old = trim( wp_make_link_relative( get_permalink( $r->ID ) ), '/' );
+			$new = trim( wp_make_link_relative( get_permalink( $keep->ID ) ), '/' );
+			wp_trash_post( $r->ID );
+			if ( $old && $new && $old !== $new ) {
+				$moves[ $old ] = $new;
+			}
+			++$removed;
+		}
+	}
+	update_option( 'tp_url_moves', $moves, true );
+	return $removed;
+}
+
+add_action(
+	'admin_init',
+	static function () {
+		if ( (int) get_option( 'tp_pack_dedupe_v' ) >= 1 ) {
+			return;
+		}
+		update_option( 'tp_pack_dedupe_v', 1, false );
+		$n = tp_pack_dedupe();
+		// An old blog post Google still shows, now removed: send its visitors to the NDIS page.
+		$moves = (array) get_option( 'tp_url_moves', array() );
+		$ndis  = get_page_by_path( 'ndis-aged-care', OBJECT, 'tp_service' ) ?: get_page_by_path( 'ndis-aged-care' );
+		if ( $ndis && ! get_page_by_path( 'mornington-peninsulas-trusted-ndis-transport-services', OBJECT, 'post' ) ) {
+			$moves['mornington-peninsulas-trusted-ndis-transport-services'] = trim( wp_make_link_relative( get_permalink( $ndis ) ), '/' );
+			update_option( 'tp_url_moves', $moves, true );
+		}
+		if ( $n ) {
+			/* translators: %d: number */
+			set_transient( 'tp_admin_notice_' . get_current_user_id(), array( 'success', sprintf( _n( 'Removed %d duplicate page; its address now redirects to the original.', 'Removed %d duplicate pages; their addresses now redirect to the originals.', $n, 'taxi-peninsula' ), $n ) ), 120 );
+		}
+	}
+);
+

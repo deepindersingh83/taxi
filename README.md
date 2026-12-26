@@ -8,6 +8,14 @@ A WordPress theme for a Melbourne wheelchair taxi service. It includes online bo
 
 ## Features
 
+### v2.16.2 — fixes from Search Console
+- **Duplicate pages removed:** running "Add the new pages" twice at the same time had made copies such as `/places/foxeys-hangout-2/`.
+  - On update, each copy goes to the bin and its address redirects permanently to the original.
+  - The import now runs only once at a time, and the button locks after one click.
+- **No more pointless route pages** such as "Avalon Airport to Avalon Airport" or "Frankston Station to Frankston": a place under 2 km from a suburb gets no route page from it. Those addresses redirect to the place page.
+- **Addresses with "?" in them are kept out of Google's index** (Google can still follow their links). That covers language switches (`?lang=zh`), pre-filled booking links and junk codes such as `?z=4905046229`. The plain page keeps its ranking.
+- **The removed blog post** `/mornington-peninsulas-trusted-ndis-transport-services/`, which Google still showed, now redirects to the NDIS & aged care page.
+
 ### v2.16.1 — live Google reviews: clear errors and a fallback
 - **Test & troubleshoot shows Google's own reason** when reviews can't be loaded, with what to change. The causes it recognises:
   - the key is restricted to websites or to other IP addresses;

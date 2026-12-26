@@ -216,6 +216,48 @@ add_action(
 	}
 );
 
+/**
+ * Addresses with something after "?" (a language switch, a pre-filled booking
+ * link, a tracking code or junk such as "?z=4905046229") are copies of a real
+ * page: keep them out of Google's index but let it follow their links.
+ */
+function tp_is_query_copy() {
+	if ( is_admin() || is_search() || is_preview() || empty( $_GET ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only check.
+		return false;
+	}
+	return true;
+}
+add_filter(
+	'rank_math/frontend/robots',
+	static function ( $robots ) {
+		if ( tp_is_query_copy() ) {
+			$robots['index'] = 'noindex';
+			$robots['follow'] = 'follow';
+		}
+		return $robots;
+	},
+	30
+);
+add_filter(
+	'wpseo_robots',
+	static function ( $robots ) {
+		return tp_is_query_copy() ? 'noindex, follow' : $robots;
+	},
+	30
+);
+add_filter(
+	'wp_robots',
+	static function ( $robots ) {
+		if ( tp_is_query_copy() ) {
+			$robots['noindex'] = true;
+			$robots['follow']  = true;
+			unset( $robots['index'] );
+		}
+		return $robots;
+	},
+	30
+);
+
 // Generated pages are never "the blog": no "noindex" the plugin may have set for that view.
 add_filter(
 	'rank_math/frontend/robots',

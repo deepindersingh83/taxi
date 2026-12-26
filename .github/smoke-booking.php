@@ -202,3 +202,27 @@ if ( false === strpos( do_shortcode( '[tp_quick_booking heading="CI"]' ), 'name=
 }
 WP_CLI::success( 'Office-only SMS and quick booking form OK.' );
 
+// v2.16.2: duplicate pack pages are removed and redirect; no route to a place in the same suburb; "?" copies are noindex; one import at a time.
+$a = wp_insert_post( array( 'post_type' => 'tp_place', 'post_status' => 'publish', 'post_title' => 'CI Dup', 'post_name' => 'ci-dup' ) );
+$b = wp_insert_post( array( 'post_type' => 'tp_place', 'post_status' => 'publish', 'post_title' => 'CI Dup', 'post_name' => 'ci-dup-2' ) );
+update_post_meta( $a, '_tp_pack', 1 );
+update_post_meta( $b, '_tp_pack', 1 );
+if ( tp_pack_dedupe() < 1 || 'trash' !== get_post_status( $b ) || 'places/ci-dup/' !== tp_moved_path( 'places/ci-dup-2/' ) ) {
+	WP_CLI::error( 'Duplicate pages were not cleaned up: ' . tp_moved_path( 'places/ci-dup-2/' ) );
+}
+foreach ( tp_place_routes( $pid ) as $r ) {
+	if ( 'Frankston' === $r[0] ) {
+		WP_CLI::error( 'A route was made to a place in the same suburb.' );
+	}
+}
+$_GET['lang'] = 'zh';
+$copy         = tp_is_query_copy();
+unset( $_GET['lang'] );
+add_option( 'tp_pack_importing', time() );
+$locked = tp_pack_import();
+delete_option( 'tp_pack_importing' );
+if ( ! $copy || tp_is_query_copy() || $locked[0] ) {
+	WP_CLI::error( 'Query copies or the import lock are wrong.' );
+}
+WP_CLI::success( 'Duplicate clean-up, route filter, noindex copies and import lock OK.' );
+
